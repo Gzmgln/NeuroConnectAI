@@ -1,40 +1,194 @@
+"""Streamlit research dashboard for NeuroConnectAI (ABIDE I, C-PAC CC200)."""
+
+from __future__ import annotations
+
 from pathlib import Path
-import streamlit as st
-import pandas as pd
+
 import numpy as np
-st.set_page_config(page_title='NeuroConnectAI',layout='wide')
-st.title('NeuroConnectAI | Research dashboard')
-st.caption('ABIDE I — Research use only. Not a clinical diagnostic tool.')
-tabs=st.tabs(['Models','Brain connectivity','Explainability','Research prediction'])
-with tabs[0]:
-    p=Path('data/results/metrics.csv')
-    if not p.exists(): p=Path('analysis/metrics.csv')
-    if p.exists(): st.dataframe(pd.read_csv(p)); st.bar_chart(pd.read_csv(p).set_index('model')['auc'])
-    for p in [Path('analysis/roc.png'),*sorted(Path('analysis').glob('confusion_*.png'))]:
-        if p.exists(): st.image(str(p),caption=p.stem)
-    p=Path('analysis/site_holdout_svm.csv')
-    if p.exists(): st.dataframe(pd.read_csv(p))
-with tabs[1]:
-    for name in ['group_difference.png','connectogram.png']:
-        p=Path('visualizations')/name
-        if p.exists(): st.image(str(p))
-    p=Path('visualizations/brain.html')
-    if p.exists(): st.components.v1.html(p.read_text(encoding='utf-8'),height=650,scrolling=True)
-    else: st.info('Anatomical view awaits verified CC200 coordinates.')
-with tabs[2]:
-    p=Path('visualizations/importance.png')
-    if p.exists(): st.image(str(p))
-    p=Path('visualizations/important_edges.csv')
-    if p.exists(): st.dataframe(pd.read_csv(p))
-    st.caption('Gradient × input attribution; not causal or diagnostic evidence.')
-with tabs[3]:
-    st.warning('Only C-PAC, band-pass filtered, no-GSR CC200 time series in original ROI order. Do not upload identifiable or clinical data.')
-    f=st.file_uploader('ROI time series (.1D)',type=['1D','txt'])
-    if f and st.button('Compute research score'):
+import pandas as pd
+import streamlit as st
+
+from neuroconnect.config import ANALYSIS_DIR, MODELS_DIR, RESULTS_DIR, VIZ_DIR
+from neuroconnect.features import (
+    extract_upper_triangle,
+    timeseries_to_fisher_z,
+    validate_roi_timeseries,
+)
+
+st.set_page_config(page_title="NeuroConnectAI", layout="wide")
+
+
+def _load_metrics_table() -> tuple[pd.DataFrame | None, Path | None]:
+    """Load evaluation metrics from analysis/analysis.csv or data/results/metrics.csv."""
+    candidates = [
+        ANALYSIS_DIR / "analysis.csv",
+        RESULTS_DIR / "metrics.csv",
+    ]
+    for path in candidates:
+        if path.exists():
+            return pd.read_csv(path), path
+    return None, None
+
+
+@st.cache_resource
+def _load_inference_artifacts(scaler_path: str, model_path: str):
+    """Cache the saved StandardScaler and Keras MLP model across reruns."""
+    import joblib
+    import tensorflow as tf
+
+    scaler = joblib.load(scaler_path)
+    model = tf.keras.models.load_model(model_path, compile=False)
+    return scaler, model
+
+
+def _render_models_tab() -> None:
+    metrics_df, source_path = _load_metrics_table()
+    site_path = ANALYSIS_DIR / "site_holdout_svm.csv"
+    site_df = pd.read_csv(site_path) if site_path.exists() else None
+
+    if metrics_df is not None:
+        best_row = metrics_df.loc[metrics_df["auc"].idxmax()]
+        col1, col2, col3 = st.columns(3)
+        col1.metric("Best model (Test AUC)", str(best_row["model"]))
+        col2.metric("Best Test ROC-AUC", f"{best_row['auc']:.3f}")
+        if site_df is not None and not site_df.empty:
+            col3.metric("LOSO SVM Mean AUC", f"{site_df['auc'].mean():.3f}")
+        else:
+            col3.metric("Evaluated Models", str(len(metrics_df)))
+
+        st.subheader("Model Benchmark Metrics")
+        st.caption(f"Source: `{source_path.name}`")
+        st.dataframe(metrics_df, width="stretch", hide_index=True)
+        st.bar_chart(metrics_df.set_index("model")["auc"])
+    else:
+        st.info(
+            "No benchmark metrics found. Run `neuroconnect train` and "
+            "`neuroconnect evaluate` to generate them."
+        )
+
+    roc_path = ANALYSIS_DIR / "roc.png"
+    if roc_path.exists():
+        st.subheader("Test Set ROC Curves")
+        st.image(str(roc_path), caption="ROC curves across models")
+
+    confusion_paths = sorted(ANALYSIS_DIR.glob("confusion_*.png"))
+    if confusion_paths:
+        st.subheader("Confusion Matrices")
+        cols = st.columns(3)
+        for idx, img_path in enumerate(confusion_paths):
+            with cols[idx % 3]:
+                st.image(str(img_path), caption=img_path.stem.replace("confusion_", ""))
+
+    loss_paths = sorted(ANALYSIS_DIR.glob("loss_*.png"))
+    if loss_paths:
+        st.subheader("Training & Validation Loss Curves")
+        cols = st.columns(2)
+        for idx, img_path in enumerate(loss_paths):
+            with cols[idx % 2]:
+                st.image(str(img_path), caption=img_path.stem.replace("loss_", ""))
+
+    if site_df is not None:
+        st.subheader("Leave-One-Site-Out (LOSO) Generalization — SVM")
+        st.dataframe(site_df, width="stretch", hide_index=True)
+
+
+def _render_connectivity_tab() -> None:
+    col1, col2 = st.columns(2)
+    diff_path = VIZ_DIR / "group_difference.png"
+    conn_path = VIZ_DIR / "connectogram.png"
+
+    with col1:
+        if diff_path.exists():
+            st.image(str(diff_path), caption="ASD minus Control mean Fisher-z (training set)")
+    with col2:
+        if conn_path.exists():
+            st.image(str(conn_path), caption="Top 20 attributed connections (ROI order)")
+
+    brain_html = VIZ_DIR / "brain.html"
+    if brain_html.exists():
+        st.subheader("Interactive 3D Connectome")
+        st.components.v1.html(
+            brain_html.read_text(encoding="utf-8"), height=650, scrolling=True
+        )
+    else:
+        st.info(
+            "Anatomical 3D view awaits verified CC200 coordinates at "
+            "`data/cc200_coordinates.csv`."
+        )
+
+
+def _render_explainability_tab() -> None:
+    importance_img = VIZ_DIR / "importance.png"
+    if importance_img.exists():
+        st.image(str(importance_img), caption="MLP gradient × input attribution (validation set)")
+
+    edges_path = VIZ_DIR / "important_edges.csv"
+    if edges_path.exists():
+        st.subheader("Top Attributed ROI Connections")
+        st.dataframe(pd.read_csv(edges_path), width="stretch", hide_index=True)
+
+    st.caption(
+        "Gradient × input attribution relative to standardized zero input; "
+        "not causal or diagnostic evidence."
+    )
+
+
+def _render_prediction_tab() -> None:
+    st.warning(
+        "Only C-PAC, band-pass filtered, no-GSR CC200 ROI time series in original "
+        "ROI order are supported. Do not upload identifiable or clinical data."
+    )
+
+    scaler_path = MODELS_DIR / "scaler.joblib"
+    model_path = MODELS_DIR / "MLP.keras"
+    if not scaler_path.exists() or not model_path.exists():
+        st.info(
+            "Trained model artifacts (`saved_models/scaler.joblib` and "
+            "`saved_models/MLP.keras`) were not found locally. Run "
+            "`neuroconnect prepare` and `neuroconnect train` first."
+        )
+        return
+
+    uploaded = st.file_uploader("ROI time series (.1D or .txt)", type=["1D", "txt"])
+    if uploaded is not None and st.button("Compute research score"):
         try:
-            import tensorflow as tf
-            import joblib
-            x=np.loadtxt(f); assert x.ndim==2 and x.shape[1]==200 and x.shape[0]>=30 and np.isfinite(x).all() and (x.std(0)>1e-10).all(), 'Invalid ROI time series'
-            c=np.corrcoef(x,rowvar=False); z=np.arctanh(np.clip(c,-.999999,.999999)); a,b=np.triu_indices(200,1)
-            scaler=joblib.load('saved_models/scaler.joblib'); model=tf.keras.models.load_model('saved_models/MLP.keras',compile=False); score=float(model.predict(scaler.transform(z[a,b][None,:]),verbose=0).ravel()[0]); st.metric('MLP ASD-class score (uncalibrated)',f'{score:.3f}')
-        except Exception as e: st.error(str(e))
+            timeseries = np.loadtxt(uploaded)
+            is_valid, reason = validate_roi_timeseries(timeseries)
+            if not is_valid:
+                raise ValueError(f"Invalid ROI time series ({reason}).")
+
+            z_matrix = timeseries_to_fisher_z(timeseries)
+            edge_vector = extract_upper_triangle(z_matrix)[None, :]
+
+            scaler, model = _load_inference_artifacts(str(scaler_path), str(model_path))
+            scaled = scaler.transform(edge_vector).astype(np.float32)
+            score = float(model.predict(scaled, verbose=0).ravel()[0])
+            st.metric("MLP ASD-class score (uncalibrated)", f"{score:.3f}")
+        except Exception as exc:
+            st.error(str(exc))
+
+
+def main() -> None:
+    st.title("NeuroConnectAI | Research Dashboard")
+    st.caption("ABIDE I (C-PAC CC200) — Research use only. Not a clinical diagnostic tool.")
+
+    tabs = st.tabs(
+        [
+            "Models & Evaluation",
+            "Brain Connectivity",
+            "Explainability",
+            "Research Prediction",
+        ]
+    )
+    with tabs[0]:
+        _render_models_tab()
+    with tabs[1]:
+        _render_connectivity_tab()
+    with tabs[2]:
+        _render_explainability_tab()
+    with tabs[3]:
+        _render_prediction_tab()
+
+
+if __name__ == "__main__":
+    main()

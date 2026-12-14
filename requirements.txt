@@ -1,9 +1,12 @@
-numpy
-pandas
-scipy
-nilearn
-scikit-learn
-matplotlib
-tensorflow
-joblib
-streamlit
+# Verified Python 3.11.9 dependencies for NeuroConnectAI
+# Install with pip: pip install -r requirements.txt
+# Install with uv:  uv sync
+joblib==1.6.0
+matplotlib==3.11.2
+nilearn==0.14.1
+numpy==2.4.6
+pandas==3.1.1
+scikit-learn==1.9.1
+scipy==1.17.1
+streamlit==1.67.0
+tensorflow==2.21.0

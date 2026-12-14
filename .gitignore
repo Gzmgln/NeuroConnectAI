@@ -1,18 +1,22 @@
-# Veri ve modeller
+# Data and trained model artifacts
 data/
 saved_models/
 participants.csv
 predictions.csv
 Phenotypic*.csv
 
-# Python sanal ortamları
+# Python environments and caches
 .venv/
 venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
 .ipynb_checkpoints/
 
-# Model ve dizi dosyaları
+# Scientific & model binary artifacts
 *.npy
 *.npz
 *.keras
@@ -21,13 +25,11 @@ __pycache__/
 *.joblib
 *.1D
 
-# Görüntüleme verileri
+# Neuroimaging volumes
 *.nii
 *.nii.gz
 
-# Arşivler
+# Archives and local environment files
 *.zip
-
-# Çevre değişkenleri
 .env
 .env.*
