@@ -1,30 +1,30 @@
 # NeuroConnectAI
 
-**NeuroConnectAI** is a reproducible resting-state fMRI functional connectivity classification and explainability research pipeline built on the **ABIDE I** (Autism Brain Imaging Data Exchange) dataset using **C-PAC** preprocessed **CC200** ROI time series.
+**NeuroConnectAI**, **ABIDE I** (*Autism Brain Imaging Data Exchange*) veri seti üzerinde **C-PAC** ön işleme hattıyla çıkarılmış **CC200** ROI zaman serilerini kullanarak dinlenme durumu fMRI (rs-fMRI) fonksiyonel bağlantı sınıflandırması ve açıklanabilirlik analizi yapan, tekrarlanabilir bir araştırma hattıdır.
 
-> **Course Project:** Bu proje **BSM-440 Yapay Sinir Ağları** dersi kapsamında yapılmıştır.
+> **Ders Projesi:** Bu proje **BSM-440 Yapay Sinir Ağları** dersi kapsamında yapılmıştır.
 >
-> **Disclaimer:** Research use only. Outputs are uncalibrated research scores and non-causal attributions — **not** a clinical diagnostic tool.
+> **Sorumluluk Reddi:** Yalnızca araştırma amaçlıdır. Üretilen skorlar kalibre edilmemiş araştırma skorlarıdır ve açıklanabilirlik çıktıları nedensel veya klinik tanı kanıtı niteliği taşımaz.
 
 ---
 
-## Overview
+## Genel Bakış
 
-NeuroConnectAI evaluates classical and deep learning models for distinguishing Autism Spectrum Disorder (ASD) from Typically Developing Controls (TDC) using functional connectivity matrices derived from 200-region Craddock parcellation (`rois_cc200`):
+NeuroConnectAI, 200 bölgeli Craddock parselasyonundan (`rois_cc200`) elde edilen fonksiyonel bağlantı matrisleriyle Otizm Spektrum Bozukluğu (ASD) ve Tipik Gelişen Kontrol (TDC) gruplarını ayırt etmede klasik makine öğrenmesi ve derin öğrenme modellerini karşılaştırır:
 
-- **Preprocessing & QC:** Downloads quality-checked ABIDE I (`cpac`, band-pass filtered, no global signal regression) time series via `nilearn`, filters invalid labels/IDs/signals, computes symmetric Fisher-z connectivity matrices ($200 \times 200$, yielding $19{,}900$ unique upper-triangle edges), and creates stratified 70 / 15 / 15 train / validation / test splits (856 accepted participants across 20 sites; 15 rejected).
-- **Model Benchmarks:** Compares `Dummy`, RBF `SVM`, `MLP`, `MLP_no_dropout` (ablation), `PCA_MLP` (128 PCA components), and a 2D `CNN` directly on the connectivity matrix.
-- **Statistical Evaluation:** Computes bootstrap 95% ROC-AUC confidence intervals, one-sided Mann-Whitney U $p$-values ($H_1: \text{AUC} > 0.5$), ROC curves, confusion matrices, and training loss curves.
-- **Cross-Site Generalization:** Runs a Leave-One-Site-Out (LOSO) SVM benchmark across all 18 eligible ABIDE acquisition sites (no cherry-picking).
-- **Explainability & Dashboard:** Generates training-set group connectivity differences, validation-set MLP `gradient × input` edge attributions, a circular connectogram, optional 3D interactive brain HTML, and a Streamlit research dashboard.
+- **Ön İşleme ve Kalite Kontrol (QC):** `nilearn` üzerinden kalite kontrolünden geçmiş ABIDE I (`cpac`, bant-geçiş filtreli, global sinyal regresyonsuz) zaman serilerini indirir; geçersiz etiket, kimlik veya sinyal içeren örnekleri eler; simetrik Fisher-z bağlantı matrisleri ($200 \times 200$, üst üçgende $19{,}900$ benzersiz bağlantı) üretir ve katmanlı (stratified) %70 / %15 / %15 eğitim / doğrulama / test ayrımı oluşturur (20 merkezden 856 kabul edilen, 15 elenen katılımcı).
+- **Model Karşılaştırmaları:** `Dummy`, RBF `SVM`, `MLP`, `MLP_no_dropout` (ablasyon), `PCA_MLP` (128 PCA bileşeni) ve doğrudan $200 \times 200$ matris üzerinde çalışan 2B `CNN` modellerini eğitip karşılaştırır.
+- **İstatistiksel Değerlendirme:** Test seti üzerinde bootstrap %95 ROC-AUC güven aralıkları, tek yönlü Mann-Whitney U $p$-değerleri ($H_1: \text{AUC} > 0.5$), ROC eğrileri, karmaşıklık (confusion) matrisleri ve eğitim/doğrulama kayıp grafiklerini üretir.
+- **Merkezler Arası Genelleme (LOSO):** Uygun 18 ABIDE veri toplama merkezinin tamamında (seçici örnekleme olmadan) *Leave-One-Site-Out* (LOSO) SVM genelleme testi uygular.
+- **Açıklanabilirlik ve Arayüz:** Eğitim seti grup fark haritası, doğrulama seti MLP `gradient × input` bağlantı önem sıralaması, dairesel konnektogram, isteğe bağlı 3B etkileşimli beyin görünümü ve **Streamlit** araştırma panosu sunar.
 
 ---
 
-## Benchmark Results (ABIDE I, C-PAC CC200)
+## Karşılaştırma Sonuçları (ABIDE I, C-PAC CC200)
 
-Pre-computed test-set metrics (`analysis/analysis.csv`, $N = 856$ accepted subjects):
+Önceden hesaplanmış test seti metrikleri (`analysis/analysis.csv`, kabul edilen katılımcı sayısı $N = 856$):
 
-| Model | ROC-AUC | 95% CI | Macro-F1 | Accuracy | Sensitivity | Specificity | $p$ ($\text{AUC} > 0.5$) |
+| Model | ROC-AUC | %95 Güven Aralığı | Macro-F1 | Doğruluk (Accuracy) | Duyarlılık (Sensitivity) | Özgüllük (Specificity) | $p$ ($\text{AUC} > 0.5$) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **MLP** | **0.753** | [0.666, 0.834] | **0.705** | **0.705** | **0.717** | 0.696 | $3.97 \times 10^{-7}$ |
 | **SVM** | 0.710 | [0.616, 0.799] | 0.669 | 0.674 | 0.583 | 0.754 | $2.06 \times 10^{-5}$ |
@@ -33,32 +33,32 @@ Pre-computed test-set metrics (`analysis/analysis.csv`, $N = 856$ accepted subje
 | **CNN** | 0.523 | [0.420, 0.623] | 0.348 | 0.535 | 0.000 | 1.000 | $0.324$ |
 | **Dummy** | 0.500 | [0.500, 0.500] | 0.348 | 0.535 | 0.000 | 1.000 | $1.000$ |
 
-Leave-One-Site-Out SVM generalization across 18 eligible sites (`analysis/site_holdout_svm.csv`): mean AUC **0.719** (range `0.487` at OHSU to `0.859` at LEUVEN_2; `0.810` at NYU, $n = 170$).
+Uygun 18 merkezde Leave-One-Site-Out (LOSO) SVM genelleme sonucu (`analysis/site_holdout_svm.csv`): ortalama AUC **0.719** (OHSU merkezinde `0.487` ile LEUVEN_2 merkezinde `0.859` arasında; NYU merkezinde $n = 170$ ile `0.810`).
 
 ---
 
-## Requirements & Installation
+## Gereksinimler ve Kurulum
 
-This project is pinned to **Python 3.11.9** and the verified scientific stack (`tensorflow==2.21.0`, `scikit-learn==1.9.1`, `nilearn==0.14.1`, `numpy==2.4.6`, `pandas==3.1.1`, `scipy==1.17.1`, `matplotlib==3.11.2`, `joblib==1.6.0`, `streamlit==1.67.0`).
+Proje, doğrulanan **Python 3.11.9** sürümüne ve aşağıdaki kütüphane sürümlerine sabitlenmiştir (`tensorflow==2.21.0`, `scikit-learn==1.9.1`, `nilearn==0.14.1`, `numpy==2.4.6`, `pandas==3.1.1`, `scipy==1.17.1`, `matplotlib==3.11.2`, `joblib==1.6.0`, `streamlit==1.67.0`).
 
-### Option 1: Using `uv` (Recommended)
+### Seçenek 1: `uv` ile Kurulum (Önerilen)
 
-`uv` automatically installs Python 3.11.9 (per `.python-version`) and syncs the exact locked environment from `uv.lock`:
+`uv`, `.python-version` dosyasına göre Python 3.11.9'u otomatik indirir ve `uv.lock` üzerinden birebir aynı sanal ortamı kurar:
 
 ```bash
 uv sync
 ```
 
-Run commands directly with `uv run`:
+Komutları doğrudan `uv run` ile çalıştırabilirsiniz:
 
 ```bash
 uv run streamlit run app.py
 uv run neuroconnect --help
 ```
 
-### Option 2: Using `pip` and `requirements.txt`
+### Seçenek 2: `pip` ve `requirements.txt` ile Kurulum
 
-Make sure **Python 3.11** (recommended `3.11.9`) is active:
+Sisteminizde **Python 3.11** (önerilen `3.11.9`) yüklü olduğundan emin olun:
 
 ```bash
 python -m venv .venv
@@ -73,7 +73,7 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Run commands via `python -m neuroconnect` or `streamlit`:
+Kurulum sonrası komutları `python -m neuroconnect` veya `streamlit` üzerinden çalıştırabilirsiniz:
 
 ```bash
 streamlit run app.py
@@ -82,50 +82,50 @@ python -m neuroconnect --help
 
 ---
 
-## Usage
+## Kullanım
 
-### Launch the Research Dashboard
+### Araştırma Panosunu (Dashboard) Başlatma
 
-Pre-computed figures and tables under `analysis/` and `visualizations/` are included in the repository, so you can inspect the dashboard immediately after installing dependencies:
+`analysis/` ve `visualizations/` klasörlerindeki önceden hesaplanmış tablo ve grafikler repoda bulunduğu için bağımlılıkları kurduktan hemen sonra arayüzü açabilirsiniz:
 
 ```bash
-# With uv
+# uv ile
 uv run streamlit run app.py
 
-# With activated venv
+# Aktif sanal ortam (venv) ile
 streamlit run app.py
 ```
 
-### Run the Pipeline End-to-End
+### Veri ve Eğitim Hattını Uçtan Uca Çalıştırma
 
-All pipeline stages are exposed through the unified CLI (`uv run neuroconnect <stage>` or `python -m neuroconnect <stage>`):
+Tüm aşamalar tek bir komut satırı arayüzü (`uv run neuroconnect <komut>` veya `python -m neuroconnect <komut>`) üzerinden yönetilir:
 
 ```bash
-# 1. Download ABIDE I C-PAC CC200 data (optional; `prepare` also fetches automatically)
+# 1. ABIDE I C-PAC CC200 verisini indir (isteğe bağlı; `prepare` de otomatik indirir)
 uv run neuroconnect download
 
-# 2. Quality control, Fisher-z matrices, and stratified 70/15/15 split -> data/processed/
+# 2. Kalite kontrol, Fisher-z matrisleri ve katmanlı %70/%15/%15 ayrımı -> data/processed/
 uv run neuroconnect prepare
 
-# 3. Train Dummy, SVM, MLP, MLP_no_dropout, PCA_MLP, and CNN -> data/results/ & saved_models/
+# 3. Dummy, SVM, MLP, MLP_no_dropout, PCA_MLP ve CNN eğitimi -> data/results/ & saved_models/
 uv run neuroconnect train
 
-# 4. Statistical evaluation (bootstrap CIs, p-values, ROC, confusion & loss plots) -> analysis/
+# 4. İstatistiksel analiz (bootstrap CI, p-değerleri, ROC, karmaşıklık ve kayıp grafikleri) -> analysis/
 uv run neuroconnect evaluate
 
-# 5. Leave-one-site-out SVM generalization benchmark -> analysis/site_holdout_svm.csv
+# 5. Leave-One-Site-Out (LOSO) SVM merkez genelleme testi -> analysis/site_holdout_svm.csv
 uv run neuroconnect site-test
 
-# 6. Group difference map, MLP attribution, and connectogram -> visualizations/
+# 6. Grup fark haritası, MLP gradient × input açıklanabilirliği ve konnektogram -> visualizations/
 uv run neuroconnect visualize
 
-# Or run stages 2–6 sequentially:
+# Veya 2–6. aşamaların tamamını sırayla çalıştırın:
 uv run neuroconnect run-all
 ```
 
-> **Optional 3D Anatomical Connectome:** If you place independently verified CC200 MNI coordinates (columns: `roi,x,y,z` with `roi` ordered `1..200`) at `data/cc200_coordinates.csv`, `neuroconnect visualize` will also export an interactive 3D connectome to `visualizations/brain.html`.
+> **İsteğe Bağlı 3B Anatomik Konnektom:** Bağımsız olarak doğrulanmış CC200 MNI koordinatlarını (`roi,x,y,z` sütunları ve `1..200` sıralı `roi` değerleriyle) `data/cc200_coordinates.csv` konumuna koyarsanız, `neuroconnect visualize` etkileşimli 3B beyin çıktısını `visualizations/brain.html` olarak da üretir.
 
-### Run Unit Tests
+### Birim Testlerini Çalıştırma
 
 ```bash
 uv run python -m unittest discover -s tests -v
@@ -133,36 +133,36 @@ uv run python -m unittest discover -s tests -v
 
 ---
 
-## Project Structure
+## Proje Yapısı
 
 ```text
 NeuroConnectAI/
-├── pyproject.toml           # Project metadata, pinned dependencies, and CLI entry point
-├── uv.lock                  # Reproducible lockfile for uv
-├── requirements.txt         # Pinned dependencies for pip install -r requirements.txt
-├── .python-version          # Pinned Python 3.11.9 interpreter version
-├── app.py                   # Streamlit research dashboard
+├── pyproject.toml           # Proje tanımı, sabitlenmiş bağımlılıklar ve CLI giriş noktası
+├── uv.lock                  # uv için tekrarlanabilir kilit dosyası
+├── requirements.txt         # pip install -r requirements.txt için sabitlenmiş bağımlılıklar
+├── .python-version          # Sabitlenmiş Python 3.11.9 sürüm bilgisi
+├── app.py                   # Streamlit araştırma panosu
 ├── neuroconnect/
 │   ├── __init__.py
-│   ├── __main__.py          # Allows `python -m neuroconnect`
-│   ├── cli.py               # Unified CLI across all pipeline stages
-│   ├── config.py            # Shared paths and constants
-│   ├── features.py          # ROI QC validation & Fisher-z upper-triangle extraction
-│   ├── download.py          # ABIDE I C-PAC CC200 fetcher (Nilearn)
-│   ├── prepare.py           # QC filtering, Fisher-z transform, stratified splits
-│   ├── train.py             # Classical & Keras model training
-│   ├── evaluate.py          # Bootstrap AUC CIs, Mann-Whitney U p-values, ROC/CM/loss plots
-│   ├── site_test.py         # Leave-one-site-out SVM generalization benchmark
-│   └── visualize.py         # Group difference, gradient × input attribution, connectogram
+│   ├── __main__.py          # `python -m neuroconnect` çağrısını destekler
+│   ├── cli.py               # Tüm aşamalar için birleşik CLI
+│   ├── config.py            # Ortak dosya yolları ve sabitler
+│   ├── features.py          # ROI kalite kontrolü ve Fisher-z üst üçgen öznitelik çıkarımı
+│   ├── download.py          # ABIDE I C-PAC CC200 veri indirici (Nilearn)
+│   ├── prepare.py           # QC filtreleme, Fisher-z dönüşümü, katmanlı veri ayrımı
+│   ├── train.py             # Klasik ve Keras model eğitimi
+│   ├── evaluate.py          # Bootstrap AUC CI, Mann-Whitney U p-değerleri, ROC/CM/kayıp grafikleri
+│   ├── site_test.py         # Leave-One-Site-Out (LOSO) SVM merkez testi
+│   └── visualize.py         # Grup farkı, gradient × input önem grafiği ve konnektogram
 ├── tests/
-│   └── test_features.py     # Unit tests for feature extraction and CLI
-├── analysis/                # Pre-computed benchmark tables, ROC, confusion & loss plots
-└── visualizations/          # Pre-computed group difference, attribution & connectogram figures
+│   └── test_features.py     # Öznitelik çıkarımı ve CLI birim testleri
+├── analysis/                # Önceden hesaplanmış metrik tabloları, ROC, karmaşıklık ve kayıp grafikleri
+└── visualizations/          # Önceden hesaplanmış grup farkı, açıklanabilirlik ve konnektogram görselleri
 ```
 
 ---
 
-## Acknowledgments
+## Kaynaklar ve Teşekkür
 
-- Data source: [ABIDE Preprocessed (Preprocessed Connectomes Project)](http://preprocessed-connectomes-project.github.io/abide/), fetched via [Nilearn](https://nilearn.github.io/).
-- Original repository: [yarendeniztezcan/NeuroConnectAI](https://github.com/yarendeniztezcan/NeuroConnectAI).
+- Veri kaynağı: [ABIDE Preprocessed (Preprocessed Connectomes Project)](http://preprocessed-connectomes-project.github.io/abide/), [Nilearn](https://nilearn.github.io/) aracılığıyla indirilmektedir.
+- Orijinal depo: [yarendeniztezcan/NeuroConnectAI](https://github.com/yarendeniztezcan/NeuroConnectAI).
