@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import joblib
@@ -9,23 +10,24 @@ import numpy as np
 import pandas as pd
 from sklearn.decomposition import PCA
 from sklearn.dummy import DummyClassifier
-from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, roc_auc_score
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 from neuroconnect.config import (
+    AUGMENTED_PATH,
     DATASET_PATH,
     MODELS_DIR,
+    PARTICIPANTS_PATH,
     RANDOM_SEED,
     RESULTS_DIR,
     ROI_COUNT,
+    THRESHOLDS_PATH,
     ensure_dirs,
 )
 from neuroconnect.features import extract_upper_triangle
-
-
-def _safe_rate(numerator: float, denominator: float) -> float:
-    return float(numerator / denominator) if denominator > 0 else 0.0
+from neuroconnect.metrics import best_threshold, binary_metrics
+from neuroconnect.mlp import MLPv2Config, train_mlp_v2
+from neuroconnect.preprocessing import fit_transform_features
 
 
 def _build_mlp(tf, input_dim: int, dropout: float):
@@ -66,8 +68,16 @@ def run_train(
     seed: int = RANDOM_SEED,
     epochs: int = 100,
     batch_size: int = 32,
+    skip_cnn: bool = False,
+    mlp_v2_cfg: MLPv2Config | None = None,
+    participants_path: Path = PARTICIPANTS_PATH,
+    augmented_path: Path = AUGMENTED_PATH,
 ) -> pd.DataFrame:
-    """Train Dummy, SVM, MLP, MLP_no_dropout, PCA_MLP, and CNN models."""
+    """Train Dummy, SVM, MLP, MLP_v2 variants, MLP_no_dropout, PCA_MLP, and CNN models.
+
+    Decision thresholds are chosen on the validation split (Youden's J) and saved to
+    ``thresholds.json``; AUC is threshold free, the other metrics use that threshold.
+    """
     import tensorflow as tf
 
     tf.keras.utils.set_random_seed(seed)
@@ -94,25 +104,20 @@ def run_train(
     joblib.dump(pca, models_dir / "pca.joblib")
 
     metrics: list[dict] = []
+    thresholds: dict[str, float] = {}
     predictions: dict[str, np.ndarray] = {"index": te, "label": y[te]}
 
-    def record(name: str, score: np.ndarray) -> None:
-        scores = np.asarray(score).ravel()
-        preds = (scores >= 0.5).astype(int)
-        tn, fp, fn, tp = confusion_matrix(y[te], preds, labels=[0, 1]).ravel()
-        metrics.append(
-            {
-                "model": name,
-                "auc": float(roc_auc_score(y[te], scores)),
-                "macro_f1": float(f1_score(y[te], preds, average="macro")),
-                "accuracy": float(accuracy_score(y[te], preds)),
-                "sensitivity": _safe_rate(tp, tp + fn),
-                "specificity": _safe_rate(tn, tn + fp),
-            }
-        )
-        predictions[name] = scores
+    def record(name: str, test_score: np.ndarray, val_score: np.ndarray) -> None:
+        test_score = np.asarray(test_score).ravel()
+        threshold = best_threshold(y[va], np.asarray(val_score).ravel(), bounds=(0.25, 0.75))
+        thresholds[name] = threshold
+        metrics.append({"model": name, **binary_metrics(y[te], test_score, threshold),
+                        "threshold": threshold})
+        predictions[name] = test_score
         pd.DataFrame(metrics).to_csv(results_dir / "metrics.csv", index=False)
         pd.DataFrame(predictions).to_csv(results_dir / "predictions.csv", index=False)
+        with open(results_dir / THRESHOLDS_PATH.name, "w") as fh:
+            json.dump(thresholds, fh, indent=2)
 
     classical_models = [
         ("Dummy", DummyClassifier(strategy="prior")),
@@ -120,7 +125,11 @@ def run_train(
     ]
     for name, model in classical_models:
         model.fit(features[tr], y[tr])
-        record(name, model.predict_proba(features[te])[:, 1])
+        record(
+            name,
+            model.predict_proba(features[te])[:, 1],
+            model.predict_proba(features[va])[:, 1],
+        )
         joblib.dump(model, models_dir / f"{name}.joblib")
 
     neural_models = [
@@ -129,6 +138,8 @@ def run_train(
         ("PCA_MLP", _build_mlp(tf, pca_features.shape[1], dropout=0.5), pca_features),
         ("CNN", _build_cnn(tf, n_rois=X.shape[1]), X[..., None]),
     ]
+    if skip_cnn:
+        neural_models = [m for m in neural_models if m[0] != "CNN"]
     for name, model, model_features in neural_models:
         model.compile(
             optimizer=tf.keras.optimizers.Adam(0.001),
@@ -152,7 +163,41 @@ def run_train(
             results_dir / f"{name}_history.csv", index=False
         )
         model.save(models_dir / f"{name}.keras")
-        record(name, model.predict(model_features[te], verbose=0))
+        record(
+            name,
+            model.predict(model_features[te], verbose=0),
+            model.predict(model_features[va], verbose=0),
+        )
+
+    cfg = mlp_v2_cfg or MLPv2Config()
+    test_s, val_s = train_mlp_v2(
+        tf, features, y, tr, va, te, seed, models_dir, results_dir, cfg, name="MLP_v2"
+    )
+    record("MLP_v2", test_s, val_s)
+
+    if participants_path.exists():
+        sites = pd.read_csv(participants_path)["SITE_ID"].to_numpy()
+        if len(sites) != len(y):
+            raise ValueError("participants.csv does not match dataset.npz; rerun 'prepare'.")
+        aug_tr = None
+        if augmented_path.exists():
+            aug_tr = np.load(augmented_path)["A"][tr]
+        x_site, aug_x, aug_y = fit_transform_features(raw_edges, y, tr, sites, aug_tr)
+
+        test_s, val_s = train_mlp_v2(
+            tf, x_site, y, tr, va, te, seed, models_dir, results_dir, cfg, name="MLP_v2_site"
+        )
+        record("MLP_v2_site", test_s, val_s)
+        if aug_x is not None:
+            test_s, val_s = train_mlp_v2(
+                tf, x_site, y, tr, va, te, seed, models_dir, results_dir, cfg,
+                name="MLP_v2_site_aug", aug=(aug_x, aug_y),
+            )
+            record("MLP_v2_site_aug", test_s, val_s)
+        else:
+            print("augmented.npz not found: skipping MLP_v2_site_aug (run 'neuroconnect augment').")
+    else:
+        print("participants.csv not found: skipping site-harmonised MLP variants.")
 
     metrics_df = pd.DataFrame(metrics)
     print(metrics_df.to_string(index=False))

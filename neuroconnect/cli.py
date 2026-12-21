@@ -43,6 +43,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_train.add_argument("--epochs", type=int, default=100)
     p_train.add_argument("--batch-size", type=int, default=32)
+    p_train.add_argument(
+        "--skip-cnn", action="store_true", help="Skip the slow CNN (much faster on CPU)."
+    )
+
+    subparsers.add_parser(
+        "augment",
+        help="Build time-series crop augmentation features (run once after 'prepare').",
+    )
+
+    p_cv = subparsers.add_parser(
+        "cv",
+        help="Repeated stratified cross-validation for a reliable model comparison.",
+    )
+    p_cv.add_argument("--splits", type=int, default=5)
+    p_cv.add_argument("--repeats", type=int, default=3)
+    p_cv.add_argument("--members", type=int, default=3, help="Ensemble size of MLP_v2 per fold.")
+    p_cv.add_argument(
+        "--models",
+        nargs="+",
+        default=None,
+        help="Subset of: SVM LogReg MLP MLP_v2 MLP_v2_site MLP_v2_site_aug",
+    )
 
     p_eval = subparsers.add_parser(
         "evaluate",
@@ -87,7 +109,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.command == "train":
         from neuroconnect.train import run_train
 
-        run_train(epochs=args.epochs, batch_size=args.batch_size)
+        run_train(epochs=args.epochs, batch_size=args.batch_size, skip_cnn=args.skip_cnn)
+    elif args.command == "augment":
+        from neuroconnect.augment import run_augment
+
+        run_augment()
+    elif args.command == "cv":
+        from neuroconnect.cv import run_cv
+
+        run_cv(
+            n_splits=args.splits,
+            n_repeats=args.repeats,
+            n_members=args.members,
+            models=tuple(args.models) if args.models else None,
+        )
     elif args.command == "evaluate":
         from neuroconnect.evaluate import run_evaluate
 
@@ -102,12 +137,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_visualize(top_k=args.top_k)
     elif args.command == "run-all":
         from neuroconnect.evaluate import run_evaluate
+        from neuroconnect.augment import run_augment
         from neuroconnect.prepare import run_prepare
         from neuroconnect.site_test import run_site_test
         from neuroconnect.train import run_train
         from neuroconnect.visualize import run_visualize
 
         run_prepare(n_subjects=args.n_subjects)
+        run_augment()
         run_train(epochs=args.epochs, batch_size=args.batch_size)
         run_evaluate()
         run_site_test()
