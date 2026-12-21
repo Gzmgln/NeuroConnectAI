@@ -7,6 +7,7 @@ intervals and one-sided Mann-Whitney U p-values), ``analysis/roc.png``,
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import matplotlib
@@ -85,13 +86,16 @@ def run_evaluate(
     df = pd.read_csv(predictions_path)
     y_true = df["label"].to_numpy(dtype=int)
     model_cols = [col for col in df.columns if col not in ("index", "label")]
+    thresholds_path = results_dir / "thresholds.json"
+    thresholds = json.loads(thresholds_path.read_text()) if thresholds_path.exists() else {}
 
     rows: list[dict] = []
     fig_roc, ax_roc = plt.subplots(figsize=(7, 6))
 
     for name in model_cols:
         scores = df[name].to_numpy(dtype=float)
-        preds = (scores >= 0.5).astype(int)
+        threshold = float(thresholds.get(name, 0.5))
+        preds = (scores >= threshold).astype(int)
         tn, fp, fn, tp = confusion_matrix(y_true, preds, labels=[0, 1]).ravel()
         auc = float(roc_auc_score(y_true, scores))
         ci_low, ci_high = _bootstrap_auc_ci(
@@ -110,6 +114,7 @@ def run_evaluate(
                 "auc_ci_low": ci_low,
                 "auc_ci_high": ci_high,
                 "p_auc_greater_05": pvalue,
+                "threshold": threshold,
             }
         )
 

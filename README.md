@@ -162,6 +162,53 @@ NeuroConnectAI/
 
 ---
 
+## MLP İyileştirmesi: MLP ve MLP_v2 Karşılaştırması
+
+Bu bölüm yalnızca MLP modelindeki iyileştirmeyi anlatır; diğer modeller ve sonuçlar değişmemiştir. Temel `MLP` karşılaştırma için korunmuş, yanına iyileştirilmiş sürüm `MLP_v2` eklenmiştir (`neuroconnect/mlp.py`).
+
+### Ne değişti?
+
+Temel MLP 19.900 bağlantının tamamını alıp yaklaşık 600 eğitim örneğine karşı yaklaşık 2,56 milyon ağırlık öğrenmeye çalışır; bu, aşırı öğrenmeye çok açıktır. `MLP_v2` aynı ileri beslemeli mimari ailesindendir, ancak daha küçük ve daha güçlü düzenlileştirilmiştir:
+
+| | MLP (temel) | MLP_v2 (iyileştirilmiş) |
+| :--- | :--- | :--- |
+| Girdi | 19.900 bağlantının tamamı | Yalnızca eğitim setinde seçilen en ayırt edici 2000 bağlantı (t-testi) |
+| Katmanlar | Dense 128 → 64 → 1 | Dense 64 → 32 → 1 |
+| Parametre sayısı | ~2,56 milyon | ~130 bin |
+| Düzenlileştirme | Dropout (0.5) | Dropout (0.5) + L2 + Batch Normalization + Gaussian girdi gürültüsü |
+| Kayıp | Standart | Sınıf ağırlıklı |
+| Eğitim | Sabit öğrenme hızı, val. kaybına göre erken durdurma | Öğrenme hızı azaltma, val. AUC'sine göre erken durdurma |
+| Model sayısı | 1 | 5 farklı tohumla eğitilen modelin olasılık ortalaması |
+
+Öznitelik seçimi, standardizasyon ve karar eşiği yalnızca eğitim (ve doğrulama) kişilerine fit edilir; test verisine sızıntı yoktur.
+
+### Değerlendirme yöntemi
+
+Sabit %15'lik test bölünmesi yalnızca 129 kişi içerdiğinden AUC farkları gürültülüdür (%95 güven aralığı yaklaşık ±0.08). Bu nedenle model karşılaştırması ayrıca 856 katılımcının tamamında **5 katlı çapraz doğrulamanın 3 kez tekrarı (15 kat)** ile yapılmıştır (`python -m neuroconnect cv`). Her katta ön işleme yalnızca o katın eğitim kişilerine fit edilir.
+
+### Sonuçlar
+
+| Değerlendirme | Model | ROC-AUC | Doğruluk | Macro-F1 |
+| :--- | :--- | :---: | :---: | :---: |
+| Çapraz doğrulama (15 kat, ort. ± std) | MLP | 0.701 ± 0.039 | 0.641 | 0.631 |
+| Çapraz doğrulama (15 kat, ort. ± std) | **MLP_v2** | **0.716 ± 0.041** | **0.651** | **0.645** |
+| Sabit test bölünmesi (n = 129) | MLP | 0.729 | 0.628 | 0.625 |
+| Sabit test bölünmesi (n = 129) | **MLP_v2** | **0.752** | **0.690** | **0.684** |
+
+Eşik, doğrulama kümesinde Youden J ile seçilmiştir; AUC eşikten bağımsızdır.
+
+### Yorum
+
+`MLP_v2`, hem çapraz doğrulamada hem sabit bölünmede temel MLP'den sayısal olarak daha iyi sonuç vermiştir (çapraz doğrulamada AUC +0.015, doğruluk +0.010), ağ ~20 kat daha az parametreyle çalışmaktadır ve tek bir bölünmeye değil 15 kata dayanan bir değerlendirmeyle ölçülmüştür. Ancak çapraz doğrulamadaki AUC farkı istatistiksel olarak anlamlı değildir (düzeltilmiş eşleştirilmiş t-testi, $p = 0.51$); bu nedenle sonuç "MLP_v2 kanıtlanmış biçimde daha iyi" değil, "daha küçük ve daha düzenlileştirilmiş bir ağ, en az temel MLP kadar iyi ve sayısal olarak biraz daha iyi" şeklinde okunmalıdır. Sabit bölünmedeki daha büyük fark (0.752) şanslı bir bölünmenin etkisi olabilir. Merkez uyumlaştırma (`MLP_v2_site`) ve zaman serisi kesitleriyle veri artırma (`MLP_v2_site_aug`) denenmiş, çapraz doğrulamada anlamlı ek kazanç sağlamamıştır.
+
+```bash
+python -m neuroconnect train --skip-cnn   # MLP ve MLP_v2'yi (ve diğer modelleri) eğitir
+python -m neuroconnect evaluate
+python -m neuroconnect cv                 # tekrarlı çapraz doğrulama
+```
+
+---
+
 ## Kaynaklar ve Teşekkür
 
 - Veri kaynağı: [ABIDE Preprocessed (Preprocessed Connectomes Project)](http://preprocessed-connectomes-project.github.io/abide/), [Nilearn](https://nilearn.github.io/) aracılığıyla indirilmektedir.
